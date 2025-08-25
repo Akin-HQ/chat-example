@@ -1,4 +1,5 @@
 import * as React from "react";
+import {useCallback, useEffect, useMemo, useState} from "react";
 
 import {
     Sidebar,
@@ -10,10 +11,7 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from "@/components/sidebar";
-import {
-    RiChat1Line,
-} from "@remixicon/react";
-import {useCallback, useEffect, useMemo, useState} from "react";
+import {RiChat1Line,} from "@remixicon/react";
 import {Link, useLocation} from "react-router-dom";
 import {useAuth} from "@clerk/clerk-react";
 import ApiClient, {type ConversationDto} from "akin-sdk";
@@ -24,11 +22,12 @@ export function AppSidebar({...props}: React.ComponentProps<typeof Sidebar>) {
     const {pathname} = location;
 
     const [chats, setChats] = useState<ConversationDto[]>([]);
-    const [currentPage, setCurrentPage] = useState(1);
+    const [, setCurrentPage] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
-    const [hasMore, setHasMore] = useState(true);
     const scrollRef = React.useRef<HTMLDivElement>(null);
-    
+    const isLoadingRef = React.useRef(false);
+    const hasMoreRef = React.useRef(true);
+
     const data = useMemo(() => {
         return {
             navMain: [
@@ -58,9 +57,11 @@ export function AppSidebar({...props}: React.ComponentProps<typeof Sidebar>) {
     } = useAuth();
 
     const loadConversations = useCallback(async (page: number, reset = false) => {
-        if (isLoading || (!hasMore && page > 1)) return;
-        
+        if (isLoadingRef.current || (!hasMoreRef.current && page > 1)) return;
+
+        isLoadingRef.current = true;
         setIsLoading(true);
+
         try {
             const token = await getToken();
             const client = new ApiClient({
@@ -70,22 +71,22 @@ export function AppSidebar({...props}: React.ComponentProps<typeof Sidebar>) {
 
             const result = await client.chat.getConversations(page, 20);
             const newChats = result?.items ?? [];
-            
+
             if (reset) {
                 setChats(newChats);
                 setCurrentPage(1);
             } else {
                 setChats(prev => [...prev, ...newChats]);
             }
-            
-            setHasMore(newChats.length === 20);
-            
+
+            hasMoreRef.current = result.hasNextPage;
         } catch (error) {
             console.error('Error loading conversations:', error);
         } finally {
+            isLoadingRef.current = false;
             setIsLoading(false);
         }
-    }, [getToken, isLoading, hasMore]);
+    }, [getToken]);
 
     useEffect(() => {
         if (userId) {
@@ -94,15 +95,17 @@ export function AppSidebar({...props}: React.ComponentProps<typeof Sidebar>) {
     }, [userId, loadConversations]);
 
     const handleScroll = useCallback(() => {
-        if (!scrollRef.current || !hasMore || isLoading) return;
+        if (!scrollRef.current) return;
 
-        const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
+        const {scrollTop, scrollHeight, clientHeight} = scrollRef.current;
         if (scrollHeight - scrollTop <= clientHeight + 100) {
-            const nextPage = currentPage + 1;
-            setCurrentPage(nextPage);
-            loadConversations(nextPage);
+            setCurrentPage(prev => {
+                const nextPage = prev + 1;
+                loadConversations(nextPage);
+                return nextPage;
+            });
         }
-    }, [hasMore, isLoading, currentPage, loadConversations]);
+    }, [loadConversations]);
 
 
     return (
@@ -114,8 +117,8 @@ export function AppSidebar({...props}: React.ComponentProps<typeof Sidebar>) {
                         {data.navMain[0]?.title}
                     </SidebarGroupLabel>
                     <SidebarGroupContent className="px-2">
-                        <div 
-                            ref={scrollRef} 
+                        <div
+                            ref={scrollRef}
                             className="overflow-y-auto max-h-[calc(100vh-120px)]"
                             onScroll={handleScroll}
                         >

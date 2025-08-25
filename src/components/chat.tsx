@@ -18,32 +18,49 @@ import {
 } from "@remixicon/react";
 import {ChatMessage} from "@/components/chat-message";
 import {useRef, useEffect, useState, useCallback} from "react";
-import {useParams} from "react-router-dom";
+import {useParams, useNavigate} from "react-router-dom";
 import {useAuth} from "@clerk/clerk-react";
-import ApiClient, {type ConversationDto, type MessageDto} from "akin-sdk";
+import ApiClient, {type ChatSendRequest, type ConversationDto, type MessageDto} from "akin-sdk";
+import {useSettingsPanel} from "@/components/settings-panel";
 
 export default function Chat() {
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
     const {chatId} = useParams();
+    const navigate = useNavigate();
     const [messages, setMessages] = useState<MessageDto[]>([])
     const [chat, setChat] = useState<ConversationDto | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+    const [inputMessage, setInputMessage] = useState("");
+    const [isSending, setIsSending] = useState(false);
 
     const {
         userId,
         getToken
     } = useAuth();
 
+    const { settings } = useSettingsPanel();
+
+    // Helper function to create chat send request with settings
+    const createChatSendRequest = useCallback((message: string, conversationId?: string) => {
+        return {
+            ConversationId: conversationId,
+            Message: message,
+            AiConfigId: settings.aiConfigId,
+            ConversationTitle: settings.conversationTitle,
+            SystemPromptId: settings.systemPromptId,
+            PromptVariables: settings.promptVariables,
+        } as ChatSendRequest;
+    }, [settings]);
+
     const loadMessages = useCallback(async (page: number, reset = false) => {
-        if (isLoading || (!hasMore && page > 1)) return;
-        
         setIsLoading(true);
         if (page > 1) setIsLoadingOlder(true);
-        
+
         try {
             const token = await getToken();
             const client = new ApiClient({
@@ -53,23 +70,23 @@ export default function Chat() {
 
             const result = await client.chat.getMessages(chatId!, page, 20);
             const newMessages = result?.items || [];
-            
+
             if (reset) {
                 setMessages(newMessages);
                 setCurrentPage(1);
             } else {
                 setMessages(prev => [...newMessages, ...prev]);
             }
-            
+
             setHasMore(newMessages.length === 20);
-            
+
         } catch (error) {
             console.error('Error loading messages:', error);
         } finally {
             setIsLoading(false);
             setIsLoadingOlder(false);
         }
-    }, [getToken, isLoading, hasMore, chatId]);
+    }, [getToken, chatId]);
 
     const loadConversation = useCallback(async () => {
         try {
@@ -93,6 +110,11 @@ export default function Chat() {
             setHasMore(true);
             loadMessages(1, true);
             loadConversation();
+        } else if (chatId === "new") {
+            setMessages([]);
+            setChat(null);
+            setCurrentPage(1);
+            setHasMore(true);
         }
     }, [userId, chatId, loadMessages, loadConversation]);
 
@@ -107,9 +129,96 @@ export default function Chat() {
         }
     }, [hasMore, isLoadingOlder, currentPage, loadMessages]);
 
+    const sendMessage = useCallback(async () => {
+        if (!inputMessage.trim() || isSending) return;
+
+        const messageText = inputMessage.trim();
+        setInputMessage("");
+        setIsSending(true);
+
+        try {
+            const token = await getToken();
+            const client = new ApiClient({
+                apiKey: import.meta.env.VITE_AKIN_API_READ_ONLY_KEY,
+                bearerToken: token!
+            });
+
+            const userMessage: MessageDto = {
+                id: Date.now().toString(),
+                role: 'user',
+                content: messageText,
+                createdAt: new Date().toISOString(),
+                model: null,
+                tokensUsed: null,
+                fileAttachments: null
+            };
+
+            setMessages(prev => [...prev, userMessage]);
+
+            const response = await client.chat.send(
+                createChatSendRequest(messageText, chatId !== "new" ? chatId : undefined)
+            );
+
+            if (response.isSuccess) {
+                if (chatId === "new" && response.conversationId) {
+                    navigate(`/chat/${response.conversationId}`, { replace: true });
+                }
+
+                const aiMessage: MessageDto = {
+                    id: (Date.now() + 1).toString(),
+                    role: 'assistant',
+                    content: response.message || '',
+                    createdAt: new Date().toISOString(),
+                    model: response.model,
+                    tokensUsed: response.tokensUsed,
+                    fileAttachments: null
+                };
+
+                setMessages(prev => [...prev, aiMessage]);
+            } else {
+                const errorMessage: MessageDto = {
+                    id: (Date.now() + 1).toString(),
+                    role: 'assistant',
+                    content: `Error: ${response.errorMessage || 'Failed to send message'}`,
+                    createdAt: new Date().toISOString(),
+                    model: null,
+                    tokensUsed: null,
+                    fileAttachments: null
+                };
+                setMessages(prev => [...prev, errorMessage]);
+            }
+
+        } catch (error) {
+            console.error('Error sending message:', error);
+            const errorMessage: MessageDto = {
+                id: (Date.now() + 1).toString(),
+                role: 'assistant',
+                content: 'Sorry, there was an error sending your message. Please try again.',
+                createdAt: new Date().toISOString(),
+                model: null,
+                tokensUsed: null,
+                fileAttachments: null
+            };
+            setMessages(prev => [...prev, errorMessage]);
+        } finally {
+            setIsSending(false);
+        }
+    }, [inputMessage, isSending, getToken, chatId, navigate]);
+
+    const handleKeyPress = useCallback((e: React.KeyboardEvent) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    }, [sendMessage]);
+
+    const handleTextareaChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        setInputMessage(e.target.value);
+    }, []);
+
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView();
-    }, [chatId]);
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages]);
 
     const currentChat = chatId && chatId !== "new" ? chat : null;
     const isNewChat = chatId === "new" || !chatId;
@@ -139,12 +248,12 @@ export default function Chat() {
                 </div>
                 {/* Chat */}
                 <div className="relative grow">
-                    <div 
+                    <div
                         ref={messagesContainerRef}
                         className="max-w-3xl mx-auto mt-6 space-y-6 overflow-y-auto h-full"
                         onScroll={handleScroll}
                     >
-                        {isNewChat ? (
+                        {isNewChat && messages.length === 0 ? (
                             <div className="text-center my-12">
                                 <div className="space-y-4">
                                     <RiShining2Line
@@ -156,7 +265,7 @@ export default function Chat() {
                                     <p className="text-muted-foreground">Ask me anything to get started!</p>
                                 </div>
                             </div>
-                        ) : currentChat ? (
+                        ) : (currentChat || messages.length > 0) ? (
                             <>
                                 {isLoadingOlder && (
                                     <div className="text-center py-4">
@@ -179,6 +288,18 @@ export default function Chat() {
                                         <p style={{whiteSpace: 'pre-wrap'}}>{message.content}</p>
                                     </ChatMessage>
                                 ))}
+                                {isSending && (
+                                    <ChatMessage isUser={false}>
+                                        <div className="flex items-center space-x-2">
+                                            <div className="flex space-x-1">
+                                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse"></div>
+                                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" style={{animationDelay: '0.2s'}}></div>
+                                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" style={{animationDelay: '0.4s'}}></div>
+                                            </div>
+                                            <span className="text-sm text-muted-foreground">AI is thinking...</span>
+                                        </div>
+                                    </ChatMessage>
+                                )}
                             </>
                         ) : (
                             <div className="text-center my-12">
@@ -202,8 +323,13 @@ export default function Chat() {
                         <div
                             className="relative rounded-[20px] border border-transparent bg-muted transition-colors focus-within:bg-muted/50 focus-within:border-input has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 [&:has(input:is(:disabled))_*]:pointer-events-none">
               <textarea
-                  className="flex sm:min-h-[84px] w-full bg-transparent px-4 py-3 text-[15px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none [resize:none]"
-                  placeholder="Ask me anything..."
+                  ref={textareaRef}
+                  value={inputMessage}
+                  onChange={handleTextareaChange}
+                  onKeyDown={handleKeyPress}
+                  disabled={isSending}
+                  className="flex sm:min-h-[84px] w-full bg-transparent px-4 py-3 text-[15px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none [resize:none] disabled:opacity-50"
+                  placeholder={isSending ? "Sending..." : "Ask me anything..."}
                   aria-label="Enter your prompt"
               />
                             {/* Textarea buttons */}
@@ -250,47 +376,12 @@ export default function Chat() {
                                 {/* Right buttons */}
                                 <div className="flex items-center gap-2">
                                     <Button
-                                        variant="outline"
-                                        size="icon"
-                                        className="rounded-full size-8 border-none hover:bg-background hover:shadow-md transition-[box-shadow]"
+                                        className="rounded-full h-8"
+                                        onClick={sendMessage}
+                                        disabled={!inputMessage.trim() || isSending}
                                     >
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            width="16"
-                                            height="16"
-                                            fill="none"
-                                        >
-                                            <g clipPath="url(#icon-a)">
-                                                <path
-                                                    fill="url(#icon-b)"
-                                                    d="m8 .333 2.667 5 5 2.667-5 2.667-2.667 5-2.667-5L.333 8l5-2.667L8 .333Z"
-                                                />
-                                                <path
-                                                    stroke="#451A03"
-                                                    strokeOpacity=".04"
-                                                    d="m8 1.396 2.225 4.173.072.134.134.071L14.604 8l-4.173 2.226-.134.071-.072.134L8 14.604l-2.226-4.173-.071-.134-.134-.072L1.396 8l4.173-2.226.134-.071.071-.134L8 1.396Z"
-                                                />
-                                            </g>
-                                            <defs>
-                                                <linearGradient
-                                                    id="icon-b"
-                                                    x1="8"
-                                                    x2="8"
-                                                    y1=".333"
-                                                    y2="15.667"
-                                                    gradientUnits="userSpaceOnUse"
-                                                >
-                                                    <stop stopColor="#FDE68A"/>
-                                                    <stop offset="1" stopColor="#F59E0B"/>
-                                                </linearGradient>
-                                                <clipPath id="icon-a">
-                                                    <path fill="#fff" d="M0 0h16v16H0z"/>
-                                                </clipPath>
-                                            </defs>
-                                        </svg>
-                                        <span className="sr-only">Generate</span>
+                                        {isSending ? "Sending..." : "Ask Bart"}
                                     </Button>
-                                    <Button className="rounded-full h-8">Ask Bart</Button>
                                 </div>
                             </div>
                         </div>

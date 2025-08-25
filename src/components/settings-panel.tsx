@@ -4,23 +4,24 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { RiQuillPenAiLine, RiSettingsLine } from "@remixicon/react";
 import { Label } from "@/components/label";
 import { Button } from "@/components/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/select";
-import SliderControl from "@/components/slider-control";
 import { Sheet, SheetTitle, SheetContent } from "@/components/sheet";
 import * as React from "react";
 import { ScrollArea } from "@/components/scroll-area";
+
+export type ChatSettings = {
+  conversationTitle?: string;
+  systemPromptId?: string;
+  promptVariables?: Record<string, string>;
+  aiConfigId?: string;
+};
 
 type SettingsPanelContext = {
   openMobile: boolean;
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   togglePanel: () => void;
+  settings: ChatSettings;
+  updateSetting: <K extends keyof ChatSettings>(key: K, value: ChatSettings[K]) => void;
 };
 
 const SettingsPanelContext = React.createContext<SettingsPanelContext | null>(
@@ -37,14 +38,29 @@ function useSettingsPanel() {
   return context;
 }
 
+const defaultSettings: ChatSettings = {
+  conversationTitle: "My chat title",
+  promptVariables: {},
+  systemPromptId: "",
+  aiConfigId: ""
+};
+
 const SettingsPanelProvider = ({ children }: { children: React.ReactNode }) => {
   const isMobile = useIsMobile(1024);
   const [openMobile, setOpenMobile] = React.useState(false);
+  const [settings, setSettings] = React.useState<ChatSettings>(defaultSettings);
 
   // Helper to toggle the sidebar.
   const togglePanel = React.useCallback(() => {
     return isMobile && setOpenMobile((open) => !open);
   }, [isMobile, setOpenMobile]);
+
+  const updateSetting = React.useCallback(<K extends keyof ChatSettings>(
+    key: K,
+    value: ChatSettings[K]
+  ) => {
+    setSettings(prev => ({ ...prev, [key]: value }));
+  }, []);
 
   const contextValue = React.useMemo<SettingsPanelContext>(
     () => ({
@@ -52,8 +68,10 @@ const SettingsPanelProvider = ({ children }: { children: React.ReactNode }) => {
       openMobile,
       setOpenMobile,
       togglePanel,
+      settings,
+      updateSetting,
     }),
-    [isMobile, openMobile, setOpenMobile, togglePanel],
+    [isMobile, openMobile, setOpenMobile, togglePanel, settings, updateSetting],
   );
 
   return (
@@ -66,6 +84,7 @@ SettingsPanelProvider.displayName = "SettingsPanelProvider";
 
 const SettingsPanelContent = () => {
   const id = React.useId();
+  const { settings, updateSetting } = useSettingsPanel();
 
   return (
     <>
@@ -89,103 +108,49 @@ const SettingsPanelContent = () => {
             Chat presets
           </h3>
           <div className="space-y-3">
-            {/* Model */}
+            {/* AI Config */}
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor={`${id}-model`} className="font-normal">
-                Model
+              <Label htmlFor={`${id}-ai-config`} className="font-normal">
+                AI Config ID
               </Label>
-              <Select defaultValue="1">
-                <SelectTrigger
-                  id={`${id}-model`}
-                  className="bg-background w-auto max-w-full h-7 py-1 px-2 gap-1 [&_svg]:-me-1 border-none"
-                >
-                  <SelectValue placeholder="Select model" />
-                </SelectTrigger>
-                <SelectContent
-                  className="[&_*[role=option]>span]:end-2 [&_*[role=option]>span]:start-auto [&_*[role=option]]:pe-8 [&_*[role=option]]:ps-2"
-                  align="end"
-                >
-                  <SelectItem value="1">Chat 4.0</SelectItem>
-                  <SelectItem value="2">Chat 3.5</SelectItem>
-                  <SelectItem value="3">Chat 3.0</SelectItem>
-                  <SelectItem value="4">Chat 2.5</SelectItem>
-                  <SelectItem value="5">Chat 2.0</SelectItem>
-                  <SelectItem value="6">Chat 1.5</SelectItem>
-                  <SelectItem value="7">Chat 1.0</SelectItem>
-                </SelectContent>
-              </Select>
+              <input
+                id={`${id}-ai-config`}
+                type="text"
+                value={settings.aiConfigId || ''}
+                onChange={(e) => updateSetting('aiConfigId', e.target.value)}
+                className="bg-background w-auto max-w-full h-7 py-1 px-2 border rounded text-sm"
+                placeholder="Enter AI config ID"
+              />
             </div>
 
-            {/* Response format */}
+            {/* System Prompt */}
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor={`${id}-response-format`} className="font-normal">
-                Response format
+              <Label htmlFor={`${id}-system-prompt`} className="font-normal">
+                System Prompt ID
               </Label>
-              <Select defaultValue="1">
-                <SelectTrigger
-                  id={`${id}-response-format`}
-                  className="bg-background w-auto max-w-full h-7 py-1 px-2 gap-1 [&_svg]:-me-1 border-none"
-                >
-                  <SelectValue placeholder="Select response format" />
-                </SelectTrigger>
-                <SelectContent
-                  className="[&_*[role=option]>span]:end-2 [&_*[role=option]>span]:start-auto [&_*[role=option]]:pe-8 [&_*[role=option]]:ps-2"
-                  align="end"
-                >
-                  <SelectItem value="1">text</SelectItem>
-                  <SelectItem value="2">json_object</SelectItem>
-                  <SelectItem value="3">json_schema</SelectItem>
-                </SelectContent>
-              </Select>
+              <input
+                id={`${id}-system-prompt`}
+                type="text"
+                value={settings.systemPromptId || ''}
+                onChange={(e) => updateSetting('systemPromptId', e.target.value)}
+                className="bg-background w-auto max-w-full h-7 py-1 px-2 border rounded text-sm"
+                placeholder="Enter system prompt ID"
+              />
             </div>
 
-            {/* Writing style */}
+            {/* Conversation Title */}
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor={`${id}-writing-style`} className="font-normal">
-                Writing style
+              <Label htmlFor={`${id}-conversation-title`} className="font-normal">
+                Conversation Title
               </Label>
-              <Select defaultValue="1">
-                <SelectTrigger
-                  id={`${id}-writing-style`}
-                  className="bg-background w-auto max-w-full h-7 py-1 px-2 gap-1 [&_svg]:-me-1 border-none"
-                >
-                  <SelectValue placeholder="Select writing style" />
-                </SelectTrigger>
-                <SelectContent
-                  className="[&_*[role=option]>span]:end-2 [&_*[role=option]>span]:start-auto [&_*[role=option]]:pe-8 [&_*[role=option]]:ps-2"
-                  align="end"
-                >
-                  <SelectItem value="1">Concise</SelectItem>
-                  <SelectItem value="2">Formal</SelectItem>
-                  <SelectItem value="3">Technical</SelectItem>
-                  <SelectItem value="4">Creative</SelectItem>
-                  <SelectItem value="5">Scientific</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Mode */}
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor={`${id}-mode`} className="font-normal">
-                Mode
-              </Label>
-              <Select defaultValue="1">
-                <SelectTrigger
-                  id={`${id}-mode`}
-                  className="bg-background w-auto max-w-full h-7 py-1 px-2 gap-1 [&_svg]:-me-1 border-none"
-                >
-                  <SelectValue placeholder="Select mode" />
-                </SelectTrigger>
-                <SelectContent
-                  className="[&_*[role=option]>span]:end-2 [&_*[role=option]>span]:start-auto [&_*[role=option]]:pe-8 [&_*[role=option]]:ps-2"
-                  align="end"
-                >
-                  <SelectItem value="1">Chatbot</SelectItem>
-                  <SelectItem value="2">Code</SelectItem>
-                  <SelectItem value="3">Translate</SelectItem>
-                  <SelectItem value="4">Summarize</SelectItem>
-                </SelectContent>
-              </Select>
+              <input
+                id={`${id}-conversation-title`}
+                type="text"
+                value={settings.conversationTitle || ''}
+                onChange={(e) => updateSetting('conversationTitle', e.target.value)}
+                className="bg-background w-auto max-w-full h-7 py-1 px-2 border rounded text-sm"
+                placeholder="Enter title"
+              />
             </div>
           </div>
         </div>
@@ -193,39 +158,60 @@ const SettingsPanelContent = () => {
         {/* Content group */}
         <div className="py-5 relative before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-black/[0.06] before:via-black/10 before:to-black/[0.06]">
           <h3 className="text-xs font-medium uppercase text-muted-foreground/80 mb-4">
-            Configurations
+            Prompt Variables
           </h3>
           <div className="space-y-3">
-            {/* Temperature */}
-            <SliderControl
-              minValue={0}
-              maxValue={2}
-              initialValue={[1.25]}
-              defaultValue={[1]}
-              step={0.01}
-              label="Temperature"
-            />
-
-            {/* Maximum length */}
-            <SliderControl
-              className="[&_input]:w-14"
-              minValue={1}
-              maxValue={16383}
-              initialValue={[2048]}
-              defaultValue={[2048]}
-              step={1}
-              label="Maximum length"
-            />
-
-            {/* Top P */}
-            <SliderControl
-              minValue={0}
-              maxValue={1}
-              initialValue={[0.5]}
-              defaultValue={[0]}
-              step={0.01}
-              label="Top P"
-            />
+            {Object.entries(settings.promptVariables || {}).map(([key, value], index) => (
+              <div key={index} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={key}
+                  onChange={(e) => {
+                    const newVariables = { ...settings.promptVariables };
+                    delete newVariables[key];
+                    newVariables[e.target.value] = value;
+                    updateSetting('promptVariables', newVariables);
+                  }}
+                  className="bg-background flex-1 h-7 py-1 px-2 border rounded text-sm"
+                  placeholder="Key"
+                />
+                <input
+                  type="text"
+                  value={value}
+                  onChange={(e) => {
+                    const newVariables = { ...settings.promptVariables };
+                    newVariables[key] = e.target.value;
+                    updateSetting('promptVariables', newVariables);
+                  }}
+                  className="bg-background flex-1 h-7 py-1 px-2 border rounded text-sm"
+                  placeholder="Value"
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const newVariables = { ...settings.promptVariables };
+                    delete newVariables[key];
+                    updateSetting('promptVariables', newVariables);
+                  }}
+                  className="h-7 px-2 text-red-500 hover:text-red-700"
+                >
+                  ×
+                </Button>
+              </div>
+            ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const newVariables = { ...settings.promptVariables };
+                newVariables[''] = '';
+                updateSetting('promptVariables', newVariables);
+              }}
+              className="h-7 text-sm"
+            >
+              + Add Variable
+            </Button>
           </div>
         </div>
       </div>
@@ -252,7 +238,7 @@ const SettingsPanel = () => {
 
   return (
     <ScrollArea>
-      <div className="w-[300px] px-4 md:px-6">
+      <div className="w-[400px] px-4 md:px-6">
         <SettingsPanelContent />
       </div>
     </ScrollArea>
