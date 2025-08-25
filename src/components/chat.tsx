@@ -17,46 +17,95 @@ import {
     RiLeafLine,
 } from "@remixicon/react";
 import {ChatMessage} from "@/components/chat-message";
-import {useRef, useEffect, useState} from "react";
+import {useRef, useEffect, useState, useCallback} from "react";
 import {useParams} from "react-router-dom";
 import {useAuth} from "@clerk/clerk-react";
 import ApiClient, {type ConversationDto, type MessageDto} from "akin-sdk";
 
 export default function Chat() {
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const messagesContainerRef = useRef<HTMLDivElement>(null);
     const {chatId} = useParams();
     const [messages, setMessages] = useState<MessageDto[]>([])
     const [chat, setChat] = useState<ConversationDto | null>(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [isLoading, setIsLoading] = useState(false);
+    const [hasMore, setHasMore] = useState(true);
+    const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
     const {
         userId,
         getToken
     } = useAuth();
 
-    useEffect(() => {
-        const getChat = async () => {
-            try {
-                const token = await getToken();
-                const client = new ApiClient({
-                    apiKey: import.meta.env.VITE_AKIN_API_READ_ONLY_KEY,
-                    bearerToken: token!
-                });
+    const loadMessages = useCallback(async (page: number, reset = false) => {
+        if (isLoading || (!hasMore && page > 1)) return;
+        
+        setIsLoading(true);
+        if (page > 1) setIsLoadingOlder(true);
+        
+        try {
+            const token = await getToken();
+            const client = new ApiClient({
+                apiKey: import.meta.env.VITE_AKIN_API_READ_ONLY_KEY,
+                bearerToken: token!
+            });
 
-                const messages = await client.chat.getMessages(chatId!);
-                setMessages(messages?.items || [])
-
-                const chat = await client.chat.getConversation(chatId!);
-                setChat(chat);
-
-            } catch (error) {
-                console.error('Error checking subscription:', error);
+            const result = await client.chat.getMessages(chatId!, page, 20);
+            const newMessages = result?.items || [];
+            
+            if (reset) {
+                setMessages(newMessages);
+                setCurrentPage(1);
+            } else {
+                setMessages(prev => [...newMessages, ...prev]);
             }
-        };
-
-        if (userId && chatId && chatId !== "new") {
-            getChat();
+            
+            setHasMore(newMessages.length === 20);
+            
+        } catch (error) {
+            console.error('Error loading messages:', error);
+        } finally {
+            setIsLoading(false);
+            setIsLoadingOlder(false);
         }
-    }, [userId, getToken, chatId]);
+    }, [getToken, isLoading, hasMore, chatId]);
+
+    const loadConversation = useCallback(async () => {
+        try {
+            const token = await getToken();
+            const client = new ApiClient({
+                apiKey: import.meta.env.VITE_AKIN_API_READ_ONLY_KEY,
+                bearerToken: token!
+            });
+
+            const chat = await client.chat.getConversation(chatId!);
+            setChat(chat);
+        } catch (error) {
+            console.error('Error loading conversation:', error);
+        }
+    }, [getToken, chatId]);
+
+    useEffect(() => {
+        if (userId && chatId && chatId !== "new") {
+            setMessages([]);
+            setCurrentPage(1);
+            setHasMore(true);
+            loadMessages(1, true);
+            loadConversation();
+        }
+    }, [userId, chatId, loadMessages, loadConversation]);
+
+    const handleScroll = useCallback(() => {
+        if (!messagesContainerRef.current || !hasMore || isLoadingOlder) return;
+
+        const { scrollTop } = messagesContainerRef.current;
+        if (scrollTop <= 100) {
+            const nextPage = currentPage + 1;
+            setCurrentPage(nextPage);
+            loadMessages(nextPage);
+        }
+    }, [hasMore, isLoadingOlder, currentPage, loadMessages]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView();
@@ -90,7 +139,11 @@ export default function Chat() {
                 </div>
                 {/* Chat */}
                 <div className="relative grow">
-                    <div className="max-w-3xl mx-auto mt-6 space-y-6">
+                    <div 
+                        ref={messagesContainerRef}
+                        className="max-w-3xl mx-auto mt-6 space-y-6 overflow-y-auto h-full"
+                        onScroll={handleScroll}
+                    >
                         {isNewChat ? (
                             <div className="text-center my-12">
                                 <div className="space-y-4">
@@ -105,6 +158,11 @@ export default function Chat() {
                             </div>
                         ) : currentChat ? (
                             <>
+                                {isLoadingOlder && (
+                                    <div className="text-center py-4">
+                                        <div className="text-sm text-muted-foreground">Loading older messages...</div>
+                                    </div>
+                                )}
                                 <div className="text-center my-8">
                                     <div
                                         className="inline-flex items-center bg-white rounded-full border border-black/[0.08] shadow-xs text-xs font-medium py-1 px-3 text-foreground/80">
@@ -117,7 +175,7 @@ export default function Chat() {
                                     </div>
                                 </div>
                                 {messages.map((message, index) => (
-                                    <ChatMessage key={index} isUser={message.role === 'user'}>
+                                    <ChatMessage key={`${message.id}-${index}`} isUser={message.role === 'user'}>
                                         <p style={{whiteSpace: 'pre-wrap'}}>{message.content}</p>
                                     </ChatMessage>
                                 ))}
