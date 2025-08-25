@@ -17,14 +17,53 @@ import {
     RiLeafLine,
 } from "@remixicon/react";
 import {ChatMessage} from "@/components/chat-message";
-import {useRef, useEffect} from "react";
+import {useRef, useEffect, useState} from "react";
+import {useParams} from "react-router-dom";
+import {useAuth} from "@clerk/clerk-react";
+import ApiClient, {type ConversationDto, type MessageDto} from "akin-sdk";
 
 export default function Chat() {
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const {chatId} = useParams();
+    const [messages, setMessages] = useState<MessageDto[]>([])
+    const [chat, setChat] = useState<ConversationDto | null>(null);
+
+    const {
+        userId,
+        getToken
+    } = useAuth();
+
+    useEffect(() => {
+        const getChat = async () => {
+            try {
+                const token = await getToken();
+                const client = new ApiClient({
+                    apiKey: import.meta.env.VITE_AKIN_API_READ_ONLY_KEY,
+                    bearerToken: token!
+                });
+
+                const messages = await client.chat.getMessages(chatId!);
+                setMessages(messages?.items || [])
+
+                const chat = await client.chat.getConversation(chatId!);
+                setChat(chat);
+
+            } catch (error) {
+                console.error('Error checking subscription:', error);
+            }
+        };
+
+        if (userId && chatId && chatId !== "new") {
+            getChat();
+        }
+    }, [userId, getToken, chatId]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView();
-    }, []);
+    }, [chatId]);
+
+    const currentChat = chatId && chatId !== "new" ? chat : null;
+    const isNewChat = chatId === "new" || !chatId;
 
     return (
         <ScrollArea
@@ -41,7 +80,9 @@ export default function Chat() {
                                 </BreadcrumbItem>
                                 <BreadcrumbSeparator/>
                                 <BreadcrumbItem>
-                                    <BreadcrumbPage>Chat</BreadcrumbPage>
+                                    <BreadcrumbPage>
+                                        {isNewChat ? "New Chat" : currentChat?.title || "Chat"}
+                                    </BreadcrumbPage>
                                 </BreadcrumbItem>
                             </BreadcrumbList>
                         </Breadcrumb>
@@ -50,33 +91,50 @@ export default function Chat() {
                 {/* Chat */}
                 <div className="relative grow">
                     <div className="max-w-3xl mx-auto mt-6 space-y-6">
-                        <div className="text-center my-8">
-                            <div
-                                className="inline-flex items-center bg-white rounded-full border border-black/[0.08] shadow-xs text-xs font-medium py-1 px-3 text-foreground/80">
-                                <RiShining2Line
-                                    className="me-1.5 text-muted-foreground/70 -ms-1"
-                                    size={14}
-                                    aria-hidden="true"
-                                />
-                                Today
+                        {isNewChat ? (
+                            <div className="text-center my-12">
+                                <div className="space-y-4">
+                                    <RiShining2Line
+                                        className="mx-auto text-muted-foreground/50"
+                                        size={48}
+                                        aria-hidden="true"
+                                    />
+                                    <h2 className="text-xl font-semibold text-foreground">Start a new conversation</h2>
+                                    <p className="text-muted-foreground">Ask me anything to get started!</p>
+                                </div>
                             </div>
-                        </div>
-                        <ChatMessage isUser>
-                            <p>Hey Bolt, can you tell me more about AI Agents?</p>
-                        </ChatMessage>
-                        <ChatMessage>
-                            <p>
-                                AI agents are software that perceive their environment and act
-                                autonomously to achieve goals, making decisions, learning, and
-                                interacting. For example, an AI agent might schedule meetings by
-                                resolving conflicts, contacting participants, and finding
-                                optimal times—all without constant supervision.
-                            </p>
-                            <p>Let me know if you&lsquo;d like more details!</p>
-                        </ChatMessage>
-                        <ChatMessage isUser>
-                            <p>All clear, thank you!</p>
-                        </ChatMessage>
+                        ) : currentChat ? (
+                            <>
+                                <div className="text-center my-8">
+                                    <div
+                                        className="inline-flex items-center bg-white rounded-full border border-black/[0.08] shadow-xs text-xs font-medium py-1 px-3 text-foreground/80">
+                                        <RiShining2Line
+                                            className="me-1.5 text-muted-foreground/70 -ms-1"
+                                            size={14}
+                                            aria-hidden="true"
+                                        />
+                                        Today
+                                    </div>
+                                </div>
+                                {messages.map((message, index) => (
+                                    <ChatMessage key={index} isUser={message.role === 'user'}>
+                                        <p style={{whiteSpace: 'pre-wrap'}}>{message.content}</p>
+                                    </ChatMessage>
+                                ))}
+                            </>
+                        ) : (
+                            <div className="text-center my-12">
+                                <div className="space-y-4">
+                                    <RiShining2Line
+                                        className="mx-auto text-muted-foreground/50"
+                                        size={48}
+                                        aria-hidden="true"
+                                    />
+                                    <h2 className="text-xl font-semibold text-foreground">Chat not found</h2>
+                                    <p className="text-muted-foreground">The requested chat could not be found.</p>
+                                </div>
+                            </div>
+                        )}
                         <div ref={messagesEndRef} aria-hidden="true"/>
                     </div>
                 </div>

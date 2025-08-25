@@ -3,6 +3,7 @@ import Chat from "./components/chat";
 import {SettingsPanel, SettingsPanelProvider} from "./components/settings-panel";
 import {SidebarInset, SidebarProvider, SidebarTrigger} from "./components/sidebar"
 import UserDropdown from "@/components/user-dropdown.tsx";
+import { Routes, Route } from "react-router-dom";
 
 function App() {
     return (
@@ -33,7 +34,11 @@ function App() {
                 <SettingsPanelProvider>
                     <div
                         className="flex h-[calc(100svh-4rem)] bg-[hsl(240_5%_92.16%)] md:rounded-s-3xl md:group-peer-data-[state=collapsed]/sidebar-inset:rounded-s-none transition-all ease-in-out duration-300">
-                        <Chat/>
+                        <Routes>
+                            <Route path="/" element={<Chat />} />
+                            <Route path="/chat/:chatId" element={<Chat />} />
+                            <Route path="/chat/new" element={<Chat />} />
+                        </Routes>
                         <SettingsPanel/>
                     </div>
                 </SettingsPanelProvider>
