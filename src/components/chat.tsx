@@ -119,7 +119,7 @@ export default function Chat() {
     }, [userId, chatId, loadMessages, loadConversation]);
 
     const handleScroll = useCallback(() => {
-        if (!messagesContainerRef.current || !hasMore || isLoadingOlder) return;
+        if (!messagesContainerRef.current || !hasMore || isLoadingOlder || isLoading) return;
 
         const { scrollTop } = messagesContainerRef.current;
         if (scrollTop <= 100) {
@@ -127,7 +127,7 @@ export default function Chat() {
             setCurrentPage(nextPage);
             loadMessages(nextPage);
         }
-    }, [hasMore, isLoadingOlder, currentPage, loadMessages]);
+    }, [hasMore, isLoadingOlder, isLoading, currentPage, loadMessages]);
 
     const sendMessage = useCallback(async () => {
         if (!inputMessage.trim() || isSending) return;

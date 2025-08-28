@@ -26,6 +26,7 @@ function Billing() {
 
     const [isLoading, setIsLoading] = useState(true);
     const [isRedirecting, setIsRedirecting] = useState(false);
+    const [clientSecret, setClientSecret] = useState("");
 
     useEffect(() => {
         const checkSubscription = async () => {
@@ -42,6 +43,10 @@ function Billing() {
                     setIsRedirecting(true);
                     window.location.href = await client.billing.createPortalSession(window.location.href);
                 }
+
+                const ck = await client.billing.createCustomerSession();
+
+                setClientSecret(ck)
             } catch (error) {
                 console.error('Error checking subscription:', error);
             } finally {
@@ -64,14 +69,18 @@ function Billing() {
     }
 
     return (
-        <stripe-pricing-table
-            pricing-table-id={import.meta.env.VITE_STRIPE_PRICING_TABLE_ID}
-            publishable-key={import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY}
-            client-reference-id={userId}
-            customer-email={user?.emailAddresses?.[0]?.emailAddress || ""}
-        >
-        </stripe-pricing-table>
-    );
+        <div className={"mt-[10%]"}>
+            <stripe-pricing-table
+                style={{width: "100%", height: "100%"}}
+                pricing-table-id={import.meta.env.VITE_STRIPE_PRICING_TABLE_ID}
+                publishable-key={import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY}
+                client-reference-id={userId}
+                customer-session-client-secret={clientSecret}
+            >
+            </stripe-pricing-table>
+        </div>
+    )
+        ;
 }
 
 export default Billing;
